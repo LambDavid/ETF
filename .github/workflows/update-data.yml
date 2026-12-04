@@ -1,0 +1,78 @@
+name: 每日快照更新
+
+on:
+  schedule:
+    # 北京时间 15:30（UTC 07:30），A 股收盘后半小时，等行情接口落定
+    - cron: "30 7 * * 1-5"
+  workflow_dispatch:
+
+permissions:
+  contents: write   # 提交新快照
+  pages: write      # 发布到 Pages
+  id-token: write
+
+# 与 pages.yml 共用同一个并发组，避免两次发布互相覆盖
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 重建快照
+        run: python scripts/update_data.py
+
+      - name: 校验快照
+        run: |
+          python - <<'PY'
+          import json, pathlib
+          text = pathlib.Path("data/snapshot.js").read_text(encoding="utf-8")
+          data = json.loads(text[text.index("{"):text.rindex("}") + 1])
+          assert len(data["items"]) == 24, "标的数量异常：%d" % len(data["items"])
+          assert data["trade_date"], "缺少交易日"
+          assert data["shares_history"], "份额历史为空"
+          print("交易日 %s · 标的 %d · 份额历史 %d 天"
+                % (data["trade_date"], len(data["items"]), len(data["shares_history"])))
+          PY
+
+      - name: 提交变更
+        id: commit
+        run: |
+          if git diff --quiet -- data/snapshot.js; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "数据无变化（非交易日 / 接口未更新），跳过提交与发布"
+            exit 0
+          fi
+          TRADE_DATE=$(python -c "import json,pathlib;t=pathlib.Path('data/snapshot.js').read_text(encoding='utf-8');print(json.loads(t[t.index('{'):t.rindex('}')+1])['trade_date'])")
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/snapshot.js
+          git commit -m "chore: 更新 ETF 快照 ${TRADE_DATE}"
+          git push
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+
+      # GITHUB_TOKEN 推送不会触发 on:push 工作流，所以发布只能在这里顺带做
+      - name: 配置 Pages
+        if: steps.commit.outputs.changed == 'true'
+        uses: actions/configure-pages@v5
+
+      - name: 打包站点
+        if: steps.commit.outputs.changed == 'true'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: .
+
+      - name: 发布
+        id: deployment
+        if: steps.commit.outputs.changed == 'true'
+        uses: actions/deploy-pages@v4

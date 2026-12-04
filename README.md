@@ -27,7 +27,9 @@ python -m http.server 8080
 │   └── etf_list.json           # 24 只标的的静态元数据：代码、跟踪指数、分组、汇金持仓
 ├── scripts/
 │   └── update_data.py          # 重建快照的抓取脚本（仅用标准库，无需 pip install）
-└── .github/workflows/pages.yml # push 到 main 自动发布到 GitHub Pages
+└── .github/workflows/
+    ├── pages.yml               # push 到 main 自动发布到 GitHub Pages
+    └── update-data.yml         # 每个交易日 15:30 自动更新快照并发布
 ```
 
 `config/etf_list.json` 里的 `group` 决定页面「核心池」统计口径（`core` 共 20 只），
@@ -52,6 +54,26 @@ python scripts/update_data.py
 
 脚本自带保护：**盘中或盘前运行不会覆盖正式快照**，只会写 `snapshot.preview.js`，
 避免把半天的成交额当成全天写进页面。
+
+## 自动更新（已配置）
+
+`.github/workflows/update-data.yml` 每个交易日北京时间 **15:30** 自动执行：
+
+1. 跑 `scripts/update_data.py` 重建快照
+2. 校验结构（24 只标的、交易日、份额历史非空）
+3. 快照有变化 → 提交推送，并顺带发布 Pages
+4. 数据没变（周末、节假日、接口还没更新）→ 跳过提交和发布
+
+时间写在 `cron: "30 7 * * 1-5"`（UTC，等于北京时间 15:30 + 周一到周五），要改时间改这一行即可。
+
+两个细节：
+
+- `GITHUB_TOKEN` 推送的提交**不会**触发 `on: push` 工作流（GitHub 防递归），
+  所以发布步骤内嵌在 `update-data.yml` 里，不依赖 `pages.yml`
+- 脚本会把「数据完全相同」的情况识别出来并沿用上次的 `generated_at`，
+  否则节假日每次重跑都会因为刷新时间戳而产生一个空提交
+
+也可以在 **Actions → 每日快照更新 → Run workflow** 手动触发一次。
 
 ## 数据来源
 

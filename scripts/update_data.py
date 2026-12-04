@@ -243,6 +243,22 @@ def prev_share(history, day, code):
     return None, None
 
 
+def freeze_timestamp(prev, snapshot):
+    """数据没变就沿用上次的生成时间
+
+    节假日、停牌日重跑时 trade_date / items / 份额历史都不变，
+    此时刷新 generated_at 会让文件每天都"变"，Actions 里就是一堆空提交。
+    """
+    if not prev:
+        return snapshot
+    same = (prev.get("trade_date") == snapshot.get("trade_date")
+            and prev.get("items") == snapshot.get("items")
+            and prev.get("shares_history") == snapshot.get("shares_history"))
+    if same:
+        snapshot["generated_at"] = prev.get("generated_at") or snapshot["generated_at"]
+    return snapshot
+
+
 def build(cfg, prev, datalen, sleep):
     quotes = fetch_quotes([c["tcode"] for c in cfg])
     print("行情返回 %d/%d 只" % (len(quotes), len(cfg)))
@@ -330,7 +346,7 @@ def build(cfg, prev, datalen, sleep):
             if item.get("group") == "core" and item.get("shares_yi"):
                 row[item["code"]] = round(item["shares_yi"], 4)
 
-    return OrderedDict([
+    snapshot = OrderedDict([
         ("generated_at", datetime.now().strftime("%Y-%m-%d %H:%M:%S")),
         ("trade_date", trade_date),
         ("source", "腾讯行情 qt.gtimg.cn；日内分布来自新浪 5 分钟 K 线 quotes.sina.cn；"
@@ -341,6 +357,7 @@ def build(cfg, prev, datalen, sleep):
         ("items", items),
         ("shares_history", OrderedDict(sorted(history.items()))),
     ])
+    return freeze_timestamp(prev, snapshot)
 
 
 def write_snapshot(snapshot, path):
