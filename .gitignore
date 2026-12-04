@@ -1,0 +1,14 @@
+# 抓取脚本的临时产物
+data/snapshot.preview.js
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# 编辑器 / 系统
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
