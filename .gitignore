@@ -12,3 +12,6 @@ venv/
 Thumbs.db
 .idea/
 .vscode/
+
+# 工作区临时文件（不属于项目本体）
+.workbuddy/
